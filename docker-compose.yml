@@ -1,0 +1,16 @@
+services:
+  taskflow:
+    build: .
+    image: taskflow:latest
+    ports:
+      - "8000:8000"
+    environment:
+      TASKFLOW_DATA_DIR: /data
+      # Leave empty: the UI is served by this same container.
+      TASKFLOW_CORS_ORIGINS: ""
+    volumes:
+      - taskflow-data:/data
+    restart: unless-stopped
+
+volumes:
+  taskflow-data:
