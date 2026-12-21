@@ -1,0 +1,30 @@
+[Unit]
+Description=TaskFlow (FastAPI) task management app
+After=network.target
+
+[Service]
+Type=simple
+User=taskflow
+Group=taskflow
+WorkingDirectory=/opt/taskflow/backend
+# Optional, non-secret settings (see .env.example). The leading "-" means "ignore if missing".
+EnvironmentFile=-/etc/taskflow/taskflow.env
+# Creates /var/lib/taskflow owned by User=taskflow (persistent SQLite location).
+StateDirectory=taskflow
+Environment=TASKFLOW_DATA_DIR=/var/lib/taskflow
+# One worker keeps memory low on a 1 GB VM; SQLite is a single-writer database anyway.
+ExecStart=/opt/taskflow/.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips=127.0.0.1
+Restart=always
+RestartSec=3
+MemoryMax=400M
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+
+[Install]
+WantedBy=multi-user.target
