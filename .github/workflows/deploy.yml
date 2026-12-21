@@ -1,0 +1,74 @@
+name: Deploy to Azure VM
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-azure-vm
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build image
+        run: |
+          docker buildx build --load --provenance=false --sbom=false \
+            --platform linux/amd64 \
+            -t taskflow:latest .
+
+      - name: Configure SSH
+        env:
+          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+          VM_HOST: ${{ secrets.VM_HOST }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VM_SSH_KEY" > ~/.ssh/vm_key
+          chmod 600 ~/.ssh/vm_key
+          ssh-keyscan -H "$VM_HOST" >> ~/.ssh/known_hosts
+
+      - name: Copy Compose file
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+        run: |
+          ssh -i ~/.ssh/vm_key "$VM_USER@$VM_HOST" "mkdir -p ~/taskflow"
+          scp -i ~/.ssh/vm_key docker-compose.yml "$VM_USER@$VM_HOST:~/taskflow/docker-compose.yml"
+          ssh -i ~/.ssh/vm_key "$VM_USER@$VM_HOST" \
+            "printf '%s\n' 'TASKFLOW_HOST_DATA_DIR=/var/lib/taskflow' 'TASKFLOW_PUBLISH=127.0.0.1:8000:8000' > ~/taskflow/.env"
+
+      - name: Load image and restart
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+        run: |
+          docker save taskflow:latest | gzip -1 | ssh -i ~/.ssh/vm_key "$VM_USER@$VM_HOST" "gunzip | sudo docker load"
+          ssh -i ~/.ssh/vm_key "$VM_USER@$VM_HOST" "bash -s" <<'EOF'
+          set -euo pipefail
+          sudo mkdir -p /var/lib/taskflow
+          sudo chown 10001:10001 /var/lib/taskflow
+          if [ ! -f /var/lib/taskflow/taskflow.db ] && sudo docker inspect taskflow >/dev/null 2>&1; then
+            sudo docker cp taskflow:/app/database/data/taskflow.db /var/lib/taskflow/taskflow.db 2>/dev/null || true
+            if [ -f /var/lib/taskflow/taskflow.db ]; then
+              sudo chown 10001:10001 /var/lib/taskflow/taskflow.db
+            fi
+          fi
+          cd ~/taskflow
+          sudo docker compose up -d --no-build --force-recreate --remove-orphans
+          sudo docker image prune -f
+          for _ in 1 2 3 4 5 6 7 8 9 10; do
+            if curl -fsS http://127.0.0.1:8000/health; then
+              echo
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "health check failed" >&2
+          sudo docker logs --tail 50 taskflow >&2 || true
+          exit 1
+          EOF

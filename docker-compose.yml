@@ -2,14 +2,17 @@ services:
   taskflow:
     build: .
     image: taskflow:latest
+    container_name: taskflow
     ports:
-      - "8000:8000"
+      # Local default is 8000:8000. The VM .env sets 127.0.0.1:8000:8000 so Nginx stays in front.
+      - "${TASKFLOW_PUBLISH:-8000:8000}"
     environment:
       TASKFLOW_DATA_DIR: /data
       # Leave empty: the UI is served by this same container.
       TASKFLOW_CORS_ORIGINS: ""
     volumes:
-      - taskflow-data:/data
+      # A path (set on the VM) is a bind mount. A bare name is a Docker volume.
+      - ${TASKFLOW_HOST_DATA_DIR:-taskflow-data}:/data
     restart: unless-stopped
 
 volumes:
