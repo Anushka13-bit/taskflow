@@ -28,7 +28,7 @@ jobs:
           VM_HOST: ${{ secrets.VM_HOST }}
         run: |
           install -m 700 -d ~/.ssh
-          printf '%s\n' "$VM_SSH_KEY" > ~/.ssh/vm_key
+          printf '%s\n' "$VM_SSH_KEY" | tr -d '\r' > ~/.ssh/vm_key
           chmod 600 ~/.ssh/vm_key
           ssh-keyscan -H "$VM_HOST" >> ~/.ssh/known_hosts
 
